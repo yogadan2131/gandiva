@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>GANDIVA — Prototype: The Gandharva War</title>
+<link href="https://fonts.googleapis.com/css2?family=Rozha+One&family=Quicksand:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  html,body{margin:0;padding:0;background:#1d2b1e;display:flex;flex-direction:column;align-items:center;font-family:'Quicksand',sans-serif;color:#FBF3E4}
+  h1{font-family:'Rozha One',serif;font-weight:400;font-size:28px;margin:14px 0 2px;color:#FFD56A;letter-spacing:1px}
+  p.tip{margin:4px 0 10px;font-size:13px;opacity:.85}
+  canvas{border-radius:14px;box-shadow:0 8px 40px rgba(0,0,0,.5);cursor:crosshair}
+  .keys{font-size:12px;opacity:.7;margin:10px 0 20px;max-width:960px;text-align:center}
+  b{color:#F4A226}
+</style>
+</head>
+<body>
+<h1>GANDIVA · The Gandharva War</h1>
+<p class="tip">Survive five waves of gandharva illusion-warriors in Dvaita forest.</p>
+<canvas id="cv" width="960" height="600"></canvas>
+<div class="keys">
+  <b>WASD/arrows</b> move · <b>mouse</b> aim · <b>click/space</b> shoot · <b>shift</b> focus (slows time, drains prana) ·
+  <b>E</b> at the shrine: pranayama · <b>Q</b> at the shrine: japa (both restore prana) · <b>G</b> at full prana: Krishna's Grace ·
+  fire on the <b>exhale</b> (gold ring) for a steady-breath shot
+</div>
+<script>
+"use strict";
+const cv=document.getElementById('cv'),cx=cv.getContext('2d');
+const W=cv.width,H=cv.height;
+const TAU=Math.PI*2;
+const C={saffron:'#F4A226',gold:'#FFD56A',lotusP:'#F08FB0',krishna:'#3D5AC8',peacock:'#1D9E8F',
+  leaf:'#6FBF5A',leafDeep:'#3E8A4C',earth:'#C99A5B',river:'#54B8D4',night:'#2B3A5C',
+  heart:'#E5484D',parch:'#FBF3E4',ink:'#3A2E20',calm:'#EAF6EE'};
+
+// ---------- audio ----------
+let AC=null;
+function audio(){ if(!AC){ try{AC=new (window.AudioContext||window.webkitAudioContext)();}catch(e){} } return AC; }
+function tone(f,dur,type,vol,slide){
+  const a=audio(); if(!a) return;
+  const o=a.createOscillator(),g=a.createGain();
+  o.type=type||'sine'; o.frequency.setValueAtTime(f,a.currentTime);
+  if(slide) o.frequency.exponentialRampToValueAtTime(slide,a.currentTime+dur);
+  g.gain.setValueAtTime(vol||.08,a.currentTime);
+  g.gain.exponentialRampToValueAtTime(.0001,a.currentTime+dur);
+  o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime+dur);
+}
+const sfx={
+  arrow:()=>tone(660,.12,'triangle',.06,330),
+  gold:()=>{tone(880,.18,'triangle',.07,440);tone(1320,.25,'sine',.04);},
+  hit:()=>tone(160,.18,'square',.06,80),
+  dissolve:()=>tone(980,.5,'sine',.05,1960),
+  hurt:()=>tone(110,.3,'sawtooth',.07,55),
+  chime:()=>{tone(523,.4,'sine',.06);tone(659,.5,'sine',.05);tone(784,.7,'sine',.04);},
+  conch:()=>{tone(196,1.6,'sine',.12,392);tone(294,1.4,'sine',.06,588);},
+  bead:()=>tone(740,.1,'sine',.05)
+};
+
+// ---------- input ----------
+const keys={};let mouse={x:W/2,y:H/2,down:false};
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true; if(['arrowup','arrowdown','arrowleft','arrowright',' '].includes(e.key.toLowerCase()))e.preventDefault();});
+addEventListener('keyup',e=>{keys[e.key.toLowerCase()]=false;});
+cv.addEventListener('mousemove',e=>{const r=cv.getBoundingClientRect();mouse.x=(e.clientX-r.left)*W/r.width;mouse.y=(e.clientY-r.top)*H/r.height;});
+cv.addEventListener('mousedown',()=>{mouse.down=true;audio();});
+addEventListener('mouseup',()=>{mouse.down=false;});
+
+// ---------- world ----------
+function rng(seed){let s=seed;return()=>{s=(s*16807)%2147483647;return(s-1)/2147483646;};}
+const rand=rng(12021);
+const trees=[];
+for(let i=0;i<26;i++){
+  const x=40+rand()*(W-80),y=40+rand()*(H-80);
+  if(Math.hypot(x-W/2,y-H/2)<130)continue;
+  if(Math.hypot(x-W+140,y-100)<110)continue;
+  trees.push({x,y,r:20+rand()*10});
+}
+const shrine={x:W-120,y:96,r:26};
+const grass=[];for(let i=0;i<90;i++)grass.push({x:rand()*W,y:rand()*H,t:rand()*TAU});
+
+// ---------- state ----------
+const P={x:W/2,y:H/2+80,r:14,hearts:6,maxHearts:6,prana:40,maxPrana:100,inv:0,faceA:0};
+let arrows=[],foes=[],parts=[],floats=[];
+let wave=0,foesLeft=0,defeated=0,t=0,shake=0;
+let mode='play'; // play | practice | gameover | choice | won
+let graceT=0,krishnaSaved=false,banner=null,bannerT=0;
+let dharmaBloom=0; // 0..1
+const breath={cycle:16,t:0}; // 4 in,4 hold,8 out
+function breathPhase(){const m=breath.t%breath.cycle;return m<4?'in':m<8?'hold':'out';}
+function breathScale(){const m=breath.t%breath.cycle;if(m<4)return .6+.4*(m/4);if(m<8)return 1;return 1-.4*((m-8)/8);}
+
+const practice={active:false,t:0,holding:false,good:0,total:0,cycles:2,done:false,doneT:0,gain:0};
+const japa={t:0,n:16,interval:.78,next:.78,idx:0,hits:0,flash:0,miss:0,done:false,doneT:0,gain:0};
+function japaTap(){
+  if(mode!=='japa'||japa.done)return;
+  const m=japa.t%japa.interval,dist=Math.min(m,japa.interval-m);
+  if(dist<.18){japa.hits++;japa.flash=.3;sfx.bead();}else japa.miss=.25;
+}
+addEventListener('keydown',e=>{if(e.key===' ')japaTap();});
+cv.addEventListener('mousedown',japaTap);
+
+function showBanner(txt,sub,dur){banner={txt,sub};bannerT=dur||2.6;}
+
+// ---------- waves ----------
+function startWave(n){
+  wave=n;foesLeft=2+n;
+  showBanner('Wave '+n,n===5?'Chitrasena himself takes the field':'gandharvas shimmer between the trees',2.4);
+  for(let i=0;i<foesLeft;i++){
+    const ang=rand()*TAU,d=320+rand()*120;
+    spawnFoe(W/2+Math.cos(ang)*d,H/2+Math.sin(ang)*d,n===5&&i===0);
+  }
+}
+function spawnFoe(x,y,king){
+  x=Math.max(30,Math.min(W-30,x));y=Math.max(30,Math.min(H-30,y));
+  foes.push({x,y,r:king?20:13,hp:king?14:3,max:king?14:3,king,
+    bob:rand()*TAU,tpT:2+rand()*3,dashT:0,vx:0,vy:0,fade:1});
+}
+
+// ---------- helpers ----------
+function circHit(a,b){return Math.hypot(a.x-b.x,a.y-b.y)<a.r+b.r;}
+function pushOutOfTrees(o){
+  for(const tr of trees){
+    const d=Math.hypot(o.x-tr.x,o.y-tr.y),min=tr.r*0.55+o.r;
+    if(d<min&&d>0){o.x=tr.x+(o.x-tr.x)/d*min;o.y=tr.y+(o.y-tr.y)/d*min;}
+  }
+  o.x=Math.max(o.r,Math.min(W-o.r,o.x));o.y=Math.max(o.r,Math.min(H-o.r,o.y));
+}
+function burst(x,y,col,n,sp){
+  for(let i=0;i<n;i++){const a=Math.random()*TAU,s=sp*(0.3+Math.random());
+    parts.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:.5+Math.random()*.5,col});}
+}
+function floatText(x,y,txt,col){floats.push({x,y,txt,col,life:1.2});}
+
+// ---------- shooting ----------
+let shootCd=0;
+function shoot(){
+  if(shootCd>0)return;
+  const exhale=breathPhase()==='out';
+  const a=Math.atan2(mouse.y-P.y,mouse.x-P.x);P.faceA=a;
+  const sp=520;
+  arrows.push({x:P.x+Math.cos(a)*16,y:P.y+Math.sin(a)*16,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,
+    r:5,dmg:exhale?2:1,gold:exhale,pierce:graceT>0,life:1.4});
+  shootCd=graceT>0?.12:.34;
+  exhale?sfx.gold():sfx.arrow();
+}
+
+// ---------- update ----------
+let last=0;
+function update(dt){
+  t+=dt;breath.t+=dt;
+  if(bannerT>0)bannerT-=dt;
+  if(shake>0)shake-=dt*3;
+
+  if(mode==='practice'){updatePractice(dt);return;}
+  if(mode==='japa'){updateJapa(dt);return;}
+  if(mode!=='play'){
+    if(mode==='choice'){
+      if(keys['y']){keys['y']=false;dharmaBloom=1;P.maxPrana=120;P.prana=Math.min(P.prana+40,P.maxPrana);
+        showBanner('Dharma blooms','Duryodhana is freed. Even an enemy deserves rescue.',4);mode='won';sfx.chime();}
+      if(keys['n']){keys['n']=false;P.maxPrana=70;P.prana=Math.min(P.prana,70);
+        showBanner('The lotus closes','Vengeance felt sweet. Your prana ceiling has fallen.',4);mode='won';sfx.hurt();}
+    }
+    if(mode==='gameover'&&keys['r']){location.reload();}
+    return;
+  }
+
+  // movement
+  const focus=keys['shift']&&P.prana>0.5;
+  const ts=focus?0.45:1; // time scale for world
+  if(focus)P.prana=Math.max(0,P.prana-10*dt);
+  let mx=(keys['d']||keys['arrowright']?1:0)-(keys['a']||keys['arrowleft']?1:0);
+  let my=(keys['s']||keys['arrowdown']?1:0)-(keys['w']||keys['arrowup']?1:0);
+  if(mx||my){const l=Math.hypot(mx,my);P.x+=mx/l*185*dt;P.y+=my/l*185*dt;}
+  pushOutOfTrees(P);
+  if(P.inv>0)P.inv-=dt;
+  if(shootCd>0)shootCd-=dt;
+  if((mouse.down||keys[' '])&&mode==='play')shoot();
+
+  // grace
+  if(keys['g']&&graceT<=0&&P.prana>=P.maxPrana){
+    P.prana=0;graceT=8;sfx.conch();
+    showBanner("Krishna's Grace",'"Yoga-sthah kuru karmani — established in yoga, act." (2.48)',3.2);
+  }
+  if(graceT>0)graceT-=dt;
+
+  // shrine
+  if(Math.hypot(P.x-shrine.x,P.y-shrine.y)<60&&keys['e']){
+    keys['e']=false;mode='practice';
+    Object.assign(practice,{active:true,t:0,holding:false,good:0,total:0,done:false,doneT:0,gain:0});
+  }
+  if(Math.hypot(P.x-shrine.x,P.y-shrine.y)<60&&keys['q']){
+    keys['q']=false;mode='japa';
+    Object.assign(japa,{t:0,next:japa.interval,idx:0,hits:0,flash:0,miss:0,done:false,doneT:0,gain:0});
+  }
+
+  // arrows
+  for(const a of arrows){
+    a.x+=a.vx*dt;a.y+=a.vy*dt;a.life-=dt;
+    for(const tr of trees){if(Math.hypot(a.x-tr.x,a.y-tr.y)<tr.r*0.5){a.life=0;burst(a.x,a.y,C.leafDeep,4,60);}}
+  }
+  arrows=arrows.filter(a=>a.life>0&&a.x>-10&&a.x<W+10&&a.y>-10&&a.y<H+10);
+
+  // foes
+  for(const f of foes){
+    f.bob+=dt*3;
+    f.tpT-=dt*ts;
+    if(f.tpT<=0&&!f.king){ // blink teleport
+      burst(f.x,f.y,C.night,10,90);
+      const a=Math.random()*TAU,d=90+Math.random()*120;
+      f.x=P.x+Math.cos(a)*d;f.y=P.y+Math.sin(a)*d;pushOutOfTrees(f);
+      f.tpT=2.5+Math.random()*2.5;burst(f.x,f.y,'#9bb0ff',10,90);
+    }
+    const dx=P.x-f.x,dy=P.y-f.y,d=Math.hypot(dx,dy)||1;
+    let sp=(f.king?70:55)+wave*6;
+    if(wave>=3&&!f.king){f.dashT-=dt*ts;if(f.dashT<=0){f.dashT=3+Math.random()*2;f.vx=dx/d*260;f.vy=dy/d*260;}}
+    f.vx*=0.92;f.vy*=0.92;
+    f.x+=(dx/d*sp+f.vx)*dt*ts;f.y+=(dy/d*sp+f.vy)*dt*ts;
+    pushOutOfTrees(f);
+    // hit player
+    if(P.inv<=0&&graceT<=0&&circHit(f,P)){
+      P.hearts--;P.inv=1.1;shake=1;sfx.hurt();burst(P.x,P.y,C.heart,12,140);
+      if(P.hearts<=0){
+        if(!krishnaSaved){krishnaSaved=true;P.hearts=Math.ceil(P.maxHearts/2);P.inv=2.5;
+          sfx.conch();showBanner('Krishna intervenes','"Never was there a time when you were not." (2.12)',3.5);
+          burst(P.x,P.y,C.krishna,40,200);}
+        else{mode='gameover';}
+      }
+    }
+    if(graceT>0&&Math.hypot(f.x-P.x,f.y-P.y)<110){f.hp-=8*dt;}
+    // arrow hits
+    for(const a of arrows){
+      if(a.life>0&&circHit(a,f)){
+        f.hp-=a.dmg;if(!a.pierce)a.life=0;
+        burst(f.x,f.y,a.gold?C.gold:C.calm,6,100);
+        if(a.gold)floatText(f.x,f.y-18,'steady breath!',C.gold);
+      }
+    }
+  }
+  const before=foes.length;
+  foes=foes.filter(f=>{
+    if(f.hp<=0){defeated++;sfx.dissolve();burst(f.x,f.y,f.king?C.gold:'#cfd8ff',f.king?40:18,160);
+      floatText(f.x,f.y,f.king?'Chitrasena yields':'dissolves into light','#cfd8ff');
+      P.prana=Math.min(P.maxPrana,P.prana+4);return false;}
+    return true;});
+  foesLeft=foes.length;
+  if(before>0&&foes.length===0){
+    if(wave>=5){mode='choice';showBanner('The gandharvas withdraw','But Duryodhana hangs bound in their snare...',3);}
+    else startWave(wave+1);
+  }
+
+  // particles & floats
+  for(const p of parts){p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=.96;p.vy*=.96;p.life-=dt;}
+  parts=parts.filter(p=>p.life>0);
+  for(const f of floats){f.y-=30*dt;f.life-=dt;}
+  floats=floats.filter(f=>f.life>0);
+}
+
+// ---------- japa minigame ----------
+function updateJapa(dt){
+  if(japa.done){japa.doneT+=dt;if(japa.doneT>1.5)mode='play';return;}
+  japa.t+=dt;
+  if(japa.flash>0)japa.flash-=dt;if(japa.miss>0)japa.miss-=dt;
+  if(japa.t>=japa.next){japa.next+=japa.interval;japa.idx++;}
+  if(japa.idx>=japa.n){
+    japa.done=true;
+    japa.gain=Math.round((japa.hits/japa.n)*40);
+    P.prana=Math.min(P.maxPrana,P.prana+japa.gain);
+    sfx.chime();
+  }
+}
+
+// ---------- practice minigame ----------
+function updatePractice(dt){
+  const pr=practice;
+  if(pr.done){pr.doneT+=dt;if(pr.doneT>1.6){mode='play';}return;}
+  pr.t+=dt;
+  pr.holding=mouse.down||!!keys[' '];
+  const m=pr.t%16,inPh=m<8; // should hold during inhale+retention
+  pr.total+=dt;if(inPh===pr.holding)pr.good+=dt;
+  const m2=pr.t%16;
+  if(Math.abs(m2)<dt||Math.abs(m2-4)<dt||Math.abs(m2-8)<dt)sfx.bead();
+  if(pr.t>=16*pr.cycles){
+    pr.done=true;
+    const acc=pr.good/Math.max(.001,pr.total);
+    pr.gain=Math.round(acc*55);
+    P.prana=Math.min(P.maxPrana,P.prana+pr.gain);
+    if(acc>0.85&&P.maxPrana<140){P.maxPrana+=5;floatText(P.x,P.y-30,'+prana ceiling',C.gold);}
+    sfx.chime();
+  }
+}
+
+// ---------- draw ----------
+function draw(){
+  cx.save();
+  if(shake>0)cx.translate((Math.random()-.5)*8*shake,(Math.random()-.5)*8*shake);
+
+  // ground
+  const g=cx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0,C.leaf);g.addColorStop(1,C.leafDeep);
+  cx.fillStyle=g;cx.fillRect(-10,-10,W+20,H+20);
+  // path
+  cx.fillStyle=C.earth;cx.globalAlpha=.5;
+  cx.beginPath();cx.ellipse(W/2,H/2+60,250,110,0,0,TAU);cx.fill();cx.globalAlpha=1;
+  // grass tufts
+  cx.strokeStyle='rgba(255,255,255,0.18)';cx.lineWidth=2;
+  for(const gr of grass){const s=Math.sin(t*2+gr.t)*2;
+    cx.beginPath();cx.moveTo(gr.x,gr.y);cx.lineTo(gr.x+s,gr.y-7);cx.stroke();}
+
+  // shrine
+  cx.save();cx.translate(shrine.x,shrine.y);
+  cx.fillStyle='rgba(0,0,0,0.18)';cx.beginPath();cx.ellipse(0,16,30,9,0,0,TAU);cx.fill();
+  cx.fillStyle='#D9C9A3';cx.fillRect(-22,-6,44,20);
+  cx.fillStyle=C.saffron;cx.beginPath();cx.moveTo(-26,-6);cx.lineTo(0,-34);cx.lineTo(26,-6);cx.closePath();cx.fill();
+  const fl=1+Math.sin(t*6)*.15;
+  cx.fillStyle=C.gold;cx.beginPath();cx.ellipse(0,-12,4*fl,7*fl,0,0,TAU);cx.fill();
+  if(Math.hypot(P.x-shrine.x,P.y-shrine.y)<60&&mode==='play'){
+    cx.fillStyle=C.parch;cx.font='13px Quicksand';cx.textAlign='center';
+    cx.fillText('E — pranayama · Q — japa',0,38);}
+  cx.restore();
+
+  // trees (trunk shadow under, canopy over entities later — simple: draw all here, toy style)
+  for(const tr of trees){
+    cx.fillStyle='rgba(0,0,0,0.18)';cx.beginPath();cx.ellipse(tr.x,tr.y+tr.r*.5,tr.r*.9,tr.r*.32,0,0,TAU);cx.fill();
+    cx.fillStyle='#8a5f33';cx.fillRect(tr.x-4,tr.y-6,8,tr.r*.7);
+    cx.fillStyle=C.leafDeep;cx.beginPath();cx.arc(tr.x,tr.y-tr.r*.45,tr.r,0,TAU);cx.fill();
+    cx.fillStyle=C.leaf;cx.beginPath();cx.arc(tr.x-tr.r*.3,tr.y-tr.r*.65,tr.r*.62,0,TAU);cx.fill();
+  }
+
+  // arrows
+  for(const a of arrows){
+    cx.save();cx.translate(a.x,a.y);cx.rotate(Math.atan2(a.vy,a.vx));
+    cx.strokeStyle=a.gold?C.gold:'#EEDFC0';cx.lineWidth=a.gold?3:2;
+    cx.beginPath();cx.moveTo(-9,0);cx.lineTo(7,0);cx.stroke();
+    cx.fillStyle=a.gold?C.gold:'#EEDFC0';
+    cx.beginPath();cx.moveTo(10,0);cx.lineTo(3,-4);cx.lineTo(3,4);cx.closePath();cx.fill();
+    cx.restore();
+  }
+
+  // foes — gandharvas: luminous floating figures
+  for(const f of foes){
+    const bobY=Math.sin(f.bob)*4;
+    cx.save();cx.translate(f.x,f.y+bobY);
+    cx.fillStyle='rgba(0,0,0,0.15)';cx.beginPath();cx.ellipse(0,f.r+8-bobY,f.r*.9,4,0,0,TAU);cx.fill();
+    const col=f.king?C.gold:'#A8B6F8';
+    cx.globalAlpha=.35;cx.fillStyle=col;cx.beginPath();cx.arc(0,0,f.r+5+Math.sin(t*5+f.bob)*2,0,TAU);cx.fill();
+    cx.globalAlpha=1;
+    cx.fillStyle=f.king?'#C8922B':'#5E6FBF';
+    cx.beginPath();cx.arc(0,0,f.r,0,TAU);cx.fill();
+    cx.fillStyle='#F0E6FF';cx.beginPath();cx.arc(0,-f.r*.35,f.r*.5,0,TAU);cx.fill();
+    cx.fillStyle=C.night;
+    cx.beginPath();cx.arc(-f.r*.18,-f.r*.4,1.8,0,TAU);cx.arc(f.r*.18,-f.r*.4,1.8,0,TAU);cx.fill();
+    if(f.king){cx.fillStyle=C.gold;cx.beginPath();
+      cx.moveTo(-10,-f.r-2);cx.lineTo(-5,-f.r-10);cx.lineTo(0,-f.r-3);cx.lineTo(5,-f.r-10);cx.lineTo(10,-f.r-2);cx.closePath();cx.fill();}
+    if(f.hp<f.max){cx.fillStyle='rgba(0,0,0,0.4)';cx.fillRect(-14,-f.r-12,28,4);
+      cx.fillStyle=C.heart;cx.fillRect(-14,-f.r-12,28*(f.hp/f.max),4);}
+    cx.restore();
+  }
+
+  // player breath ring
+  const bs=breathScale(),ph=breathPhase();
+  cx.strokeStyle=ph==='out'?C.gold:C.calm;
+  cx.globalAlpha=ph==='out'?.8:.4;cx.lineWidth=2.5;
+  cx.beginPath();cx.arc(P.x,P.y,26*bs+10,0,TAU);cx.stroke();cx.globalAlpha=1;
+
+  // player — Arjuna
+  cx.save();cx.translate(P.x,P.y);
+  if(P.inv>0&&Math.floor(t*14)%2===0)cx.globalAlpha=.4;
+  if(graceT>0){cx.globalAlpha=1;
+    cx.fillStyle=C.krishna;cx.globalAlpha=.25;cx.beginPath();cx.arc(0,0,40+Math.sin(t*8)*4,0,TAU);cx.fill();cx.globalAlpha=1;}
+  cx.fillStyle='rgba(0,0,0,0.2)';cx.beginPath();cx.ellipse(0,16,12,4,0,0,TAU);cx.fill();
+  cx.fillStyle='#E8C07A';cx.beginPath();cx.arc(0,-8,8,0,TAU);cx.fill(); // head
+  cx.fillStyle=graceT>0?C.gold:'#CE4F2F';cx.beginPath(); // body
+  cx.moveTo(-9,-2);cx.lineTo(9,-2);cx.lineTo(7,14);cx.lineTo(-7,14);cx.closePath();cx.fill();
+  cx.fillStyle='#2B2118';cx.beginPath();cx.arc(0,-12,7,Math.PI,0);cx.fill(); // hair
+  cx.fillStyle=C.gold;cx.fillRect(-8,-13,16,2.5); // diadem
+  // bow
+  cx.save();cx.rotate(Math.atan2(mouse.y-P.y,mouse.x-P.x));
+  cx.strokeStyle='#7a4a1e';cx.lineWidth=3;
+  cx.beginPath();cx.arc(12,0,11,-1.2,1.2);cx.stroke();
+  cx.strokeStyle='#EEDFC0';cx.lineWidth=1;
+  cx.beginPath();cx.moveTo(12+11*Math.cos(-1.2),11*Math.sin(-1.2));cx.lineTo(12+11*Math.cos(1.2),11*Math.sin(1.2));cx.stroke();
+  cx.restore();
+  cx.restore();
+
+  // particles
+  for(const p of parts){cx.globalAlpha=Math.max(0,p.life);cx.fillStyle=p.col;
+    cx.beginPath();cx.arc(p.x,p.y,3,0,TAU);cx.fill();}
+  cx.globalAlpha=1;
+  for(const f of floats){cx.globalAlpha=Math.max(0,f.life);cx.fillStyle=f.col;
+    cx.font='12px Quicksand';cx.textAlign='center';cx.fillText(f.txt,f.x,f.y);}
+  cx.globalAlpha=1;
+
+  drawHUD();
+
+  if(mode==='practice')drawPractice();
+  if(mode==='japa')drawJapa();
+  if(banner&&bannerT>0)drawBanner();
+  if(mode==='choice')drawChoice();
+  if(mode==='won')drawEnd('The trial of the forest is complete','Defeated: '+defeated+' · This is where the full game continues to Virata.');
+  if(mode==='gameover')drawEnd('Arjuna falls','Even heroes fall when prana runs dry. Press R to rise again.');
+  cx.restore();
+}
+
+function drawHUD(){
+  // hearts
+  for(let i=0;i<P.maxHearts;i++){
+    cx.save();cx.translate(28+i*24,30);cx.rotate(Math.PI/4);
+    cx.fillStyle=i<P.hearts?C.heart:'rgba(255,255,255,0.3)';
+    const r=8;cx.beginPath();cx.moveTo(-r,-r);cx.lineTo(r*.2,-r);cx.arc(r*.2,-r*.4,r*.6,-Math.PI/2,Math.PI/2);
+    cx.lineTo(-r,r*.2);cx.closePath();
+    cx.fillRect(-r*.8,-r*.8,r*1.6,r*1.6);cx.restore();
+  }
+  // prana
+  cx.fillStyle='rgba(0,0,0,0.35)';cx.beginPath();
+  if(cx.roundRect)cx.roundRect(24,46,200,14,7);else cx.rect(24,46,200,14);cx.fill();
+  const pw=196*(P.prana/P.maxPrana);
+  const pg=cx.createLinearGradient(24,0,224,0);pg.addColorStop(0,C.saffron);pg.addColorStop(1,C.gold);
+  cx.fillStyle=pg;cx.beginPath();
+  if(cx.roundRect)cx.roundRect(26,48,Math.max(0,pw),10,5);else cx.rect(26,48,Math.max(0,pw),10);cx.fill();
+  cx.fillStyle=C.parch;cx.font='11px Quicksand';cx.textAlign='left';
+  cx.fillText('prana '+Math.round(P.prana)+' / '+P.maxPrana+(P.prana>=P.maxPrana?'  ·  G — Grace':''),24,74);
+  // wave
+  cx.font='16px Rozha One';cx.textAlign='center';cx.fillStyle=C.parch;
+  cx.fillText(wave>0?('wave '+wave+' of 5'):'',W/2,30);
+  // dharma lotus
+  cx.save();cx.translate(W-44,40);
+  const open=.5+dharmaBloom*.5;
+  for(let i=0;i<8;i++){cx.save();cx.rotate(i*TAU/8);
+    cx.fillStyle=C.lotusP;cx.globalAlpha=.9;
+    cx.beginPath();cx.ellipse(0,-12*open,4.5,10*open,0,0,TAU);cx.fill();cx.restore();}
+  cx.globalAlpha=1;cx.fillStyle=C.gold;cx.beginPath();cx.arc(0,0,5,0,TAU);cx.fill();
+  cx.restore();
+  // grace timer
+  if(graceT>0){cx.fillStyle=C.krishna;cx.font='13px Quicksand';cx.textAlign='center';
+    cx.fillText('GRACE  '+graceT.toFixed(1),W/2,52);}
+}
+
+function drawPractice(){
+  cx.fillStyle='rgba(27,32,48,0.82)';cx.fillRect(0,0,W,H);
+  const pr=practice,m=pr.t%16;
+  let scale,label;
+  if(m<4){scale=.55+.45*(m/4);label='inhale · hold the button';}
+  else if(m<8){scale=1;label='retain · keep holding';}
+  else{scale=1-.45*((m-8)/8);label='exhale · release slowly';}
+  const cxx=W/2,cyy=H/2-10;
+  for(let i=0;i<3;i++){cx.strokeStyle=[C.saffron,C.peacock,C.lotusP][i];cx.globalAlpha=.4;
+    cx.lineWidth=2.5;cx.beginPath();cx.arc(cxx,cyy,150-i*34,0,TAU);cx.stroke();}
+  cx.globalAlpha=1;
+  const correct=(m<8)===(pr.holding);
+  cx.fillStyle=correct?C.gold:'#A75B5B';
+  cx.beginPath();cx.arc(cxx,cyy,86*scale,0,TAU);cx.fill();
+  cx.fillStyle='rgba(255,255,255,0.85)';cx.beginPath();cx.arc(cxx,cyy,86*scale*.45,0,TAU);cx.fill();
+  cx.fillStyle=C.parch;cx.font='20px Rozha One';cx.textAlign='center';
+  cx.fillText('pranayama · 4 · 4 · 8',cxx,cyy-185);
+  cx.font='15px Quicksand';cx.fillText(label,cxx,cyy+185);
+  cx.font='12px Quicksand';cx.globalAlpha=.7;
+  cx.fillText('cycle '+(Math.floor(pr.t/16)+1)+' of '+pr.cycles+' — hold space or mouse',cxx,cyy+208);
+  cx.globalAlpha=1;
+  if(pr.done){
+    cx.fillStyle=C.gold;cx.font='26px Rozha One';
+    cx.fillText('+'+pr.gain+' prana',cxx,cyy+8);
+  }
+}
+
+function drawJapa(){
+  cx.fillStyle='rgba(27,32,48,0.82)';cx.fillRect(0,0,W,H);
+  const cxx=W/2,cyy=H/2+30,R=200;
+  for(let i=0;i<japa.n;i++){
+    const a=Math.PI+(i/(japa.n-1))*Math.PI;
+    const bx=cxx+Math.cos(a)*R,by=cyy+Math.sin(a)*R*.8;
+    let col=C.peacock,alpha=.4,r=9;
+    if(i<japa.idx){col=C.gold;alpha=.9;}
+    if(i===japa.idx&&!japa.done){alpha=.5+.5*Math.abs(Math.sin((japa.t/japa.interval)*Math.PI));r=12;col=C.gold;}
+    cx.globalAlpha=alpha;cx.fillStyle=col;cx.beginPath();cx.arc(bx,by,r,0,TAU);cx.fill();
+  }
+  cx.globalAlpha=1;
+  cx.fillStyle=C.parch;cx.font='20px Rozha One';cx.textAlign='center';
+  cx.fillText('japa · om namo bhagavate vasudevaya',cxx,cyy-160);
+  if(japa.flash>0){cx.fillStyle=C.gold;cx.font='16px Quicksand';cx.fillText('· om ·',cxx,cyy-40);}
+  if(japa.miss>0){cx.fillStyle='#A75B5B';cx.font='13px Quicksand';cx.fillText('softly — with the pulse',cxx,cyy-40);}
+  cx.font='12px Quicksand';cx.globalAlpha=.7;
+  cx.fillText('tap space or click as each bead lights · '+japa.hits+' of '+japa.n,cxx,cyy+60);
+  cx.globalAlpha=1;
+  if(japa.done){cx.fillStyle=C.gold;cx.font='26px Rozha One';cx.fillText('+'+japa.gain+' prana',cxx,cyy-6);}
+}
+
+function drawBanner(){
+  const a=Math.min(1,bannerT);
+  cx.globalAlpha=a;
+  cx.fillStyle='rgba(27,22,14,0.65)';cx.fillRect(0,H/2-64,W,104);
+  cx.fillStyle=C.gold;cx.font='30px Rozha One';cx.textAlign='center';
+  cx.fillText(banner.txt,W/2,H/2-18);
+  cx.fillStyle=C.parch;cx.font='15px Quicksand';
+  cx.fillText(banner.sub,W/2,H/2+14);
+  cx.globalAlpha=1;
+}
+
+function drawChoice(){
+  cx.fillStyle='rgba(27,32,48,0.8)';cx.fillRect(0,0,W,H);
+  cx.fillStyle=C.gold;cx.font='28px Rozha One';cx.textAlign='center';
+  cx.fillText('Duryodhana — your sworn enemy — lies captive.',W/2,H/2-70);
+  cx.fillStyle=C.parch;cx.font='16px Quicksand';
+  cx.fillText('Yudhishthira commands: "He is family. Free him." The gandharvas will release him at your word.',W/2,H/2-30);
+  cx.fillStyle=C.lotusP;cx.font='20px Quicksand';
+  cx.fillText('Y — free him (dharma)        N — leave him (vengeance)',W/2,H/2+30);
+}
+
+function drawEnd(title,sub){
+  cx.fillStyle='rgba(27,22,14,0.55)';cx.fillRect(0,0,W,H);
+  cx.fillStyle=C.gold;cx.font='34px Rozha One';cx.textAlign='center';
+  cx.fillText(title,W/2,H/2+90);
+  cx.fillStyle=C.parch;cx.font='15px Quicksand';
+  cx.fillText(sub,W/2,H/2+120);
+}
+
+// ---------- loop ----------
+function frame(ts){
+  const dt=Math.min(.05,(ts-last)/1000||.016);last=ts;
+  update(dt);draw();requestAnimationFrame(frame);
+}
+showBanner('Dvaita Forest','The Kauravas came to mock your exile — the gandharvas seized them instead.',4);
+startWave(1);
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

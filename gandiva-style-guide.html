@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GANDIVA — Visual style guide</title>
+<link href="https://fonts.googleapis.com/css2?family=Rozha+One&family=Quicksand:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --saffron:#F4A226; --gold:#FFD56A; --lotus:#F08FB0; --krishna:#3D5AC8;
+  --peacock:#1D9E8F; --ash:#8E7CC3;
+  --leaf:#6FBF5A; --leaf-deep:#3E8A4C; --earth:#C99A5B; --river:#54B8D4;
+  --stone:#A9A39B; --night:#2B3A5C;
+  --heart:#E5484D; --adharma:#7A2E2E; --calm:#EAF6EE;
+  --parchment:#FBF3E4; --ink:#3A2E20;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Quicksand',sans-serif;background:#F7EFDF;color:var(--ink);padding:40px 24px;max-width:980px;margin:0 auto}
+h1{font-family:'Rozha One',serif;font-size:42px;color:var(--ink)}
+h1 span{color:var(--saffron)}
+h2{font-family:'Rozha One',serif;font-size:24px;margin:48px 0 16px;border-bottom:2px solid var(--saffron);padding-bottom:6px}
+h3{font-size:16px;font-weight:700;margin:24px 0 10px}
+p.sub{color:#8a7a60;margin-top:6px}
+.swatches{display:flex;flex-wrap:wrap;gap:12px}
+.sw{width:130px;border-radius:14px;overflow:hidden;background:#fff;box-shadow:0 2px 6px rgba(58,46,32,.12)}
+.sw .c{height:64px}
+.sw .l{padding:8px 10px;font-size:12px}
+.sw .l b{display:block;font-size:12.5px}
+.panel{background:var(--parchment);border:2px solid var(--saffron);border-radius:16px;padding:20px;margin:12px 0}
+.row{display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start}
+.hudbox{background:linear-gradient(160deg,var(--leaf) 0%,var(--leaf-deep) 100%);border-radius:16px;padding:24px;position:relative;min-height:220px;flex:1;min-width:320px}
+.hearts{display:flex;gap:5px}
+.heart{width:20px;height:20px;background:var(--heart);transform:rotate(45deg) scale(.78);border-radius:4px 50% 4px 50%;box-shadow:inset -2px -2px 0 rgba(0,0,0,.18)}
+.heart.empty{background:rgba(255,255,255,.35)}
+.prana{margin-top:14px;display:flex;align-items:center;gap:8px}
+.stem{width:190px;height:16px;border-radius:8px;background:rgba(0,0,0,.3);overflow:hidden;border:2px solid rgba(255,255,255,.5)}
+.stem .fill{height:100%;width:70%;background:linear-gradient(90deg,var(--saffron),var(--gold));border-radius:6px;animation:pranaPulse 3s ease-in-out infinite}
+@keyframes pranaPulse{50%{filter:brightness(1.15)}}
+.petalmeter{font-size:11px;color:#fff;opacity:.85}
+.dlotus{position:absolute;top:20px;right:20px;width:64px;height:64px}
+.dlotus svg{width:100%;height:100%}
+.breathring{position:absolute;left:50%;top:58%;width:90px;height:90px;margin:-45px;border-radius:50%;border:3px solid var(--calm);opacity:.5;animation:breathe 16s ease-in-out infinite}
+@keyframes breathe{0%{transform:scale(.7)}25%{transform:scale(1)}50%{transform:scale(1)}100%{transform:scale(.7)}}
+.arjuna{position:absolute;left:50%;top:58%;width:34px;height:42px;margin:-21px -17px;background:#E8C07A;border-radius:12px 12px 8px 8px;border:2px solid #7a5a2e}
+.arjuna:before{content:"";position:absolute;top:-12px;left:7px;width:16px;height:14px;background:#2B2118;border-radius:8px 8px 2px 2px}
+.dialog{background:var(--parchment);border:3px solid var(--krishna);border-radius:16px;padding:16px 20px;max-width:520px;position:relative}
+.dialog .name{font-family:'Rozha One',serif;color:var(--krishna);font-size:18px}
+.dialog .feather{position:absolute;right:14px;top:10px;font-size:26px;opacity:.25}
+.verse{font-family:'Rozha One',serif;text-align:center;font-size:19px;color:var(--ash);padding:18px;font-style:italic}
+.wheel{width:170px;height:170px;position:relative;margin:10px auto}
+.wheel .ring{position:absolute;inset:0;border-radius:50%;border:3px solid var(--saffron);opacity:.35}
+.wheel .ring2{inset:22px;border-color:var(--peacock)}
+.wheel .ring3{inset:44px;border-color:var(--lotus)}
+.wheel .core{position:absolute;inset:62px;border-radius:50%;background:var(--gold);animation:breathe 16s ease-in-out infinite;box-shadow:0 0 18px rgba(244,162,38,.5)}
+.beads{display:flex;gap:9px;justify-content:center;padding:18px 0}
+.bead{width:18px;height:18px;border-radius:50%;background:var(--peacock);opacity:.45}
+.bead.hit{opacity:1;transform:scale(1.25);box-shadow:0 0 10px var(--gold)}
+.flame{width:26px;height:38px;margin:14px auto 4px;background:var(--gold);border-radius:50% 50% 50% 50%/62% 62% 38% 38%;animation:flick 1.6s ease-in-out infinite alternate;box-shadow:0 0 22px rgba(255,213,106,.7)}
+@keyframes flick{from{transform:scaleX(.92) rotate(-2deg)}to{transform:scaleX(1.05) rotate(2deg)}}
+.icons{display:flex;gap:18px;flex-wrap:wrap}
+.icon{width:64px;height:64px;border-radius:50%;background:var(--parchment);border:2.5px solid var(--ink);display:flex;align-items:center;justify-content:center;font-size:26px}
+.tag{display:inline-block;background:var(--saffron);color:#fff;border-radius:999px;font-size:11px;padding:3px 10px;font-weight:700;margin-left:8px;vertical-align:middle}
+table{border-collapse:collapse;width:100%;font-size:14px}
+td,th{padding:8px 10px;border-bottom:1px solid #e5d8bd;text-align:left}
+.typecard{background:#fff;border-radius:14px;padding:18px;flex:1;min-width:260px;box-shadow:0 2px 6px rgba(58,46,32,.1)}
+</style>
+</head>
+<body>
+<h1>GANDIVA<span>.</span></h1>
+<p class="sub">The Trials of Arjuna — visual design system v1.0 · companion to gandiva-design-system.md</p>
+
+<h2>1 · Sacred ramp</h2>
+<p class="sub">UI, spiritual effects, shrines, astras. If it glows this way, it is holy.</p>
+<div class="swatches" style="margin-top:14px">
+  <div class="sw"><div class="c" style="background:#F4A226"></div><div class="l"><b>sacred/saffron</b>#F4A226 · prana, shrines</div></div>
+  <div class="sw"><div class="c" style="background:#FFD56A"></div><div class="l"><b>sacred/gold</b>#FFD56A · grace, perfect</div></div>
+  <div class="sw"><div class="c" style="background:#F08FB0"></div><div class="l"><b>sacred/lotus</b>#F08FB0 · dharma</div></div>
+  <div class="sw"><div class="c" style="background:#3D5AC8"></div><div class="l"><b>sacred/krishna</b>#3D5AC8 · Krishna only</div></div>
+  <div class="sw"><div class="c" style="background:#1D9E8F"></div><div class="l"><b>sacred/peacock</b>#1D9E8F · mantra UI</div></div>
+  <div class="sw"><div class="c" style="background:#8E7CC3"></div><div class="l"><b>sacred/ash</b>#8E7CC3 · tapas, dhyana</div></div>
+</div>
+
+<h2>2 · World ramp</h2>
+<div class="swatches" style="margin-top:14px">
+  <div class="sw"><div class="c" style="background:#6FBF5A"></div><div class="l"><b>world/leaf</b>#6FBF5A</div></div>
+  <div class="sw"><div class="c" style="background:#3E8A4C"></div><div class="l"><b>world/leaf-deep</b>#3E8A4C</div></div>
+  <div class="sw"><div class="c" style="background:#C99A5B"></div><div class="l"><b>world/earth</b>#C99A5B</div></div>
+  <div class="sw"><div class="c" style="background:#54B8D4"></div><div class="l"><b>world/river</b>#54B8D4</div></div>
+  <div class="sw"><div class="c" style="background:#A9A39B"></div><div class="l"><b>world/stone</b>#A9A39B</div></div>
+  <div class="sw"><div class="c" style="background:#2B3A5C"></div><div class="l"><b>world/night</b>#2B3A5C</div></div>
+</div>
+
+<h2>3 · Typography</h2>
+<div class="row" style="margin-top:14px">
+  <div class="typecard">
+    <div style="font-family:'Rozha One',serif;font-size:30px">The Gandharva War</div>
+    <p class="sub">type/display — Rozha One · titles, chapters, boss names</p>
+  </div>
+  <div class="typecard">
+    <div style="font-weight:500;font-size:17px">Prana restored. The forest path opens to the north.</div>
+    <p class="sub">type/ui & dialogue — Quicksand · HUD and speech</p>
+  </div>
+  <div class="typecard">
+    <div class="verse">“You have a right to your actions alone,<br>never to their fruits.” — Gita 2.47</div>
+    <p class="sub">type/verse — scripture is always set apart</p>
+  </div>
+</div>
+
+<h2>4 · HUD in context</h2>
+<div class="row" style="margin-top:14px">
+  <div class="hudbox">
+    <div class="hearts">
+      <div class="heart"></div><div class="heart"></div><div class="heart"></div><div class="heart empty"></div>
+    </div>
+    <div class="prana">
+      <div class="stem"><div class="fill"></div></div>
+      <span class="petalmeter">prana · 7 petals</span>
+    </div>
+    <div class="dlotus" title="dharma lotus">
+      <svg viewBox="0 0 64 64">
+        <g fill="#F08FB0" stroke="#fff" stroke-width="1.2" opacity="0.95">
+          <ellipse cx="32" cy="14" rx="7" ry="12"/>
+          <ellipse cx="32" cy="50" rx="7" ry="12"/>
+          <ellipse cx="14" cy="32" rx="12" ry="7"/>
+          <ellipse cx="50" cy="32" rx="12" ry="7"/>
+          <ellipse cx="19" cy="19" rx="8" ry="8"/>
+          <ellipse cx="45" cy="19" rx="8" ry="8"/>
+          <ellipse cx="19" cy="45" rx="8" ry="8"/>
+          <ellipse cx="45" cy="45" rx="8" ry="8"/>
+        </g>
+        <circle cx="32" cy="32" r="8" fill="#FFD56A"/>
+      </svg>
+    </div>
+    <div class="breathring"></div>
+    <div class="arjuna" title="Arjuna with breath pulse"></div>
+  </div>
+  <div style="flex:1;min-width:300px">
+    <div class="dialog">
+      <span class="feather">🪶</span>
+      <div class="name">Krishna</div>
+      <p style="margin-top:6px;font-size:15px">Set your heart upon your work, Partha — but never upon its reward.</p>
+    </div>
+    <p class="sub" style="margin-top:10px">Krishna's dialogue alone carries the blue border and feather mark. All other speakers use a plain saffron border.</p>
+  </div>
+</div>
+
+<h2>5 · Practice components</h2>
+<div class="row" style="margin-top:14px">
+  <div class="panel" style="flex:1;min-width:240px;text-align:center">
+    <h3>Breath wheel <span class="tag">pranayama</span></h3>
+    <div class="wheel">
+      <div class="ring"></div><div class="ring ring2"></div><div class="ring ring3"></div><div class="core"></div>
+    </div>
+    <p class="sub">core breathes at 4·4·8 — hold on expand, release on contract</p>
+  </div>
+  <div class="panel" style="flex:1;min-width:240px;text-align:center">
+    <h3>Japa beads <span class="tag">mantra</span></h3>
+    <div class="beads">
+      <div class="bead"></div><div class="bead"></div><div class="bead hit"></div><div class="bead"></div><div class="bead"></div><div class="bead"></div><div class="bead"></div><div class="bead"></div>
+    </div>
+    <p class="sub">press on the pulse · 108-bead arc · chant-locked tempo</p>
+  </div>
+  <div class="panel" style="flex:1;min-width:240px;text-align:center">
+    <h3>Still flame <span class="tag">dhyana</span></h3>
+    <div class="flame"></div>
+    <p class="sub">keep the diya steady — light touch, not force</p>
+  </div>
+</div>
+
+<h2>6 · Astra icon set</h2>
+<div class="icons" style="margin-top:14px">
+  <div class="icon" title="Agneyastra">🔥</div>
+  <div class="icon" title="Varunastra">💧</div>
+  <div class="icon" title="Vayavastra">🌀</div>
+  <div class="icon" title="Gandharva-sight">✨</div>
+  <div class="icon" title="Pashupatastra">🔱</div>
+  <div class="icon" title="Panchajanya / Grace">🐚</div>
+</div>
+<p class="sub" style="margin-top:10px">Production icons: 2.5px outline strokes on the lotus/mandala/conch/bow/feather motif set — emoji shown as placeholders.</p>
+
+<h2>7 · Rules of the system</h2>
+<table style="margin-top:12px">
+  <tr><th>Rule</th><th>Why</th></tr>
+  <tr><td>Krishna blue appears nowhere except Krishna and Grace</td><td>One color = one meaning; the player feels his presence before reading a word</td></tr>
+  <tr><td>Nothing on a practice screen moves faster than the breath</td><td>The UI itself regulates the player's nervous system</td></tr>
+  <tr><td>Prana is never restored by items</td><td>Practice is the only path — that is the thesis of the game</td></tr>
+  <tr><td>Screen shake only on adharma</td><td>Violence to the senses marks violence to dharma</td></tr>
+  <tr><td>Scripture always in verse type, always credited</td><td>Respect for the source and the audience</td></tr>
+</table>
+</body>
+</html>

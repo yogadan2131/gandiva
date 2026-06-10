@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>GANDIVA — Prototype: The Song (Gita sequence)</title>
+<link href="https://fonts.googleapis.com/css2?family=Rozha+One&family=Quicksand:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  html,body{margin:0;padding:0;background:#141a26;display:flex;flex-direction:column;align-items:center;font-family:'Quicksand',sans-serif;color:#FBF3E4}
+  h1{font-family:'Rozha One',serif;font-weight:400;font-size:26px;margin:14px 0 2px;color:#FFD56A;letter-spacing:1px}
+  p.tip{margin:4px 0 10px;font-size:13px;opacity:.85}
+  canvas{border-radius:14px;box-shadow:0 8px 40px rgba(0,0,0,.5)}
+  .keys{font-size:12px;opacity:.7;margin:10px 0 20px;max-width:960px;text-align:center}
+  b{color:#F4A226}
+</style>
+</head>
+<body>
+<h1>GANDIVA · Chapter 14: The Song</h1>
+<p class="tip">Dawn on Kurukshetra. "Take me between the two armies, Krishna. Let me see who has come."</p>
+<canvas id="cv" width="960" height="600"></canvas>
+<div class="keys"><b>W / up</b> drive the chariot forward · then follow what comes — <b>mouse</b> for the flame, <b>hold space</b> for the breath, <b>tap space</b> for the beads. There is no fail state in this chapter.</div>
+<script>
+"use strict";
+const cv=document.getElementById('cv'),cx=cv.getContext('2d');
+const W=cv.width,H=cv.height,TAU=Math.PI*2;
+const C={saffron:'#F4A226',gold:'#FFD56A',lotusP:'#F08FB0',krishna:'#3D5AC8',peacock:'#1D9E8F',
+  steel:'#5B6B85',steelD:'#3A4660',dawn:'#2B3A5C',parch:'#FBF3E4',ink:'#3A2E20',calm:'#EAF6EE',ash:'#8E7CC3'};
+
+let AC=null;function audio(){if(!AC){try{AC=new (window.AudioContext||window.webkitAudioContext)();}catch(e){}}return AC;}
+function tone(f,dur,type,vol,slide){const a=audio();if(!a)return;
+  const o=a.createOscillator(),g=a.createGain();o.type=type||'sine';
+  o.frequency.setValueAtTime(f,a.currentTime);
+  if(slide)o.frequency.exponentialRampToValueAtTime(slide,a.currentTime+dur);
+  g.gain.setValueAtTime(vol||.07,a.currentTime);g.gain.exponentialRampToValueAtTime(.0001,a.currentTime+dur);
+  o.connect(g);g.connect(a.destination);o.start();o.stop(a.currentTime+dur);}
+const sfx={low:()=>tone(98,1.2,'sine',.09,49),bead:()=>tone(740,.1,'sine',.05),
+  chime:()=>{tone(523,.4,'sine',.06);tone(659,.5,'sine',.05);tone(784,.7,'sine',.04);},
+  bansuri:()=>{tone(587,.8,'sine',.06,659);},
+  vast:()=>{tone(130,3,'sine',.1,260);tone(196,3,'sine',.07,392);tone(392,2.5,'sine',.04,784);}};
+
+const keys={};let mouse={x:W/2,y:H/2,down:false};
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;
+  if([' ','arrowup','arrowdown'].includes(e.key.toLowerCase()))e.preventDefault();audio();});
+addEventListener('keyup',e=>{keys[e.key.toLowerCase()]=false;});
+cv.addEventListener('mousemove',e=>{const r=cv.getBoundingClientRect();
+  mouse.x=(e.clientX-r.left)*W/r.width;mouse.y=(e.clientY-r.top)*H/r.height;});
+cv.addEventListener('mousedown',()=>{mouse.down=true;audio();});
+addEventListener('mouseup',()=>{mouse.down=false;});
+
+// armies
+function rng(seed){let s=seed;return()=>{s=(s*16807)%2147483647;return(s-1)/2147483646;};}
+const rand=rng(1818);
+const kaurava=[],pandava=[];
+for(let r=0;r<4;r++)for(let i=0;i<22;i++){
+  kaurava.push({x:60+i*40+rand()*10,y:40+r*26+rand()*8,ph:rand()*TAU});
+  pandava.push({x:60+i*40+rand()*10,y:H-40-r*26-rand()*8,ph:rand()*TAU});}
+
+// chariot
+const ch={y:H-150,x:W/2};
+let prana=120,maxPrana=120,heavy=1;
+let phase='drive'; // drive,beat,sit,flame,breath,japa,vishvarupa,stand,end
+let t=0,phaseT=0,verse=null,verseT=0,sub='';
+let beats=[
+  {y:H-210,name:'Bhishma',text:'The grandfather who raised you waits beneath the white umbrella.',drain:30},
+  {y:H-270,name:'Drona',text:'The master who taught your hands their first arrow.',drain:30},
+  {y:H-330,name:'Cousins. Uncles. Friends.',text:'"Seeing them, my limbs fail, my mouth dries..." (1.29)',drain:30}];
+let beatIdx=0,beatHold=0;
+function showVerse(txt,sb,dur){verse=txt;sub=sb||'';verseT=dur||4;}
+
+// flame movement state
+const flame={x:W/2,y:H/2-20,score:0,total:0,faces:[]};
+// breath state
+const br={t:0,good:0,total:0,cycles:2};
+// japa state
+const ja={t:0,n:24,interval:.78,next:.78,idx:0,hits:0,flash:0,missFlash:0,pressed:false};
+addEventListener('keydown',e=>{if(e.key===' ')japaTap();});
+cv.addEventListener('mousedown',()=>{japaTap();});
+function japaTap(){
+  if(phase!=='japa')return;
+  const d=Math.abs(ja.t-ja.next+ja.interval/2)%ja.interval;
+  const dist=Math.min(d,ja.interval-d);
+  if(dist<.18){ja.hits++;ja.flash=.3;sfx.bead();}else ja.missFlash=.25;
+}
+
+function setPhase(p,opts){phase=p;phaseT=0;if(opts&&opts.verse)showVerse(opts.verse,opts.sub,opts.dur);}
+
+function update(dt){
+  t+=dt;phaseT+=dt;
+  if(verseT>0)verseT-=dt;
+  if(phase==='drive'){
+    if((keys['w']||keys['arrowup'])&&beatHold<=0){ch.y-=40*heavy*dt;}
+    if(beatHold>0)beatHold-=dt;
+    if(beatIdx<beats.length&&ch.y<=beats[beatIdx].y){
+      const b=beats[beatIdx];beatIdx++;
+      prana=Math.max(0,prana-b.drain);heavy*=.65;beatHold=3.2;sfx.low();
+      showVerse(b.name,b.text,3.4);
+    }
+    if(beatIdx>=beats.length&&ch.y<=H/2+30){
+      prana=0;setPhase('sit',{verse:'"I will not fight."',sub:'The Gandiva slips from his hand. Arjuna sits down in the chariot. (1.47)',dur:5});
+      sfx.low();
+    }
+  }
+  else if(phase==='sit'){
+    if(phaseT>5.2){sfx.bansuri();
+      setPhase('krishna',{verse:'Krishna turns.',sub:'"You grieve for those beyond grief... The wise mourn neither the living nor the dead." (2.11)',dur:5});}
+  }
+  else if(phase==='krishna'){
+    if(phaseT>5.4){
+      flame.faces=[{n:'Bhishma',a:rand()*TAU},{n:'Drona',a:rand()*TAU},{n:'the dice hall',a:rand()*TAU}];
+      setPhase('flame',{verse:'First movement — the grief',sub:'Keep the cursor on the flame. Do not fight the faces. Just do not follow them.',dur:4});}
+  }
+  else if(phase==='flame'){
+    flame.x=W/2+Math.sin(t*.6)*120+Math.sin(t*1.7)*40;
+    flame.y=H/2-20+Math.cos(t*.45)*60;
+    const d=Math.hypot(mouse.x-flame.x,mouse.y-flame.y);
+    flame.total+=dt;if(d<46)flame.score+=dt;
+    if(phaseT>24){
+      const acc=flame.score/Math.max(.01,flame.total);
+      prana=Math.min(maxPrana,prana+Math.round(acc*30));sfx.chime();
+      br.t=0;br.good=0;br.total=0;
+      setPhase('breath',{verse:'Second movement — the work',sub:'"You have a right to your actions alone, never to their fruits." (2.47) · Hold as it grows. Release as it empties.',dur:5});}
+  }
+  else if(phase==='breath'){
+    br.t+=dt;const m=br.t%16,shouldHold=m<8,holding=mouse.down||!!keys[' '];
+    br.total+=dt;if(shouldHold===holding)br.good+=dt;
+    if(br.t>=16*br.cycles){
+      const acc=br.good/Math.max(.01,br.total);
+      prana=Math.min(maxPrana,prana+Math.round(acc*35));sfx.chime();
+      ja.t=0;ja.idx=0;ja.hits=0;ja.next=ja.interval;
+      setPhase('japa',{verse:'Third movement — the devotion',sub:'"Whatever you offer with love, that I accept." (9.26) · Tap as each bead lights.',dur:4});}
+  }
+  else if(phase==='japa'){
+    ja.t+=dt;if(ja.flash>0)ja.flash-=dt;if(ja.missFlash>0)ja.missFlash-=dt;
+    if(ja.t>=ja.next){ja.next+=ja.interval;ja.idx++;}
+    if(ja.idx>=ja.n){
+      prana=Math.min(maxPrana,prana+Math.round((ja.hits/ja.n)*35));sfx.vast();
+      setPhase('vishvarupa',{verse:'Fourth movement — the vision',sub:'"If a thousand suns rose at once into the sky..." (11.12)',dur:6});}
+  }
+  else if(phase==='vishvarupa'){
+    if(phaseT>13){prana=maxPrana;
+      setPhase('stand',{verse:'"Reflect on this fully — then do as you choose." (18.63)',sub:'Press space to stand and take up the Gandiva.',dur:999});}
+  }
+  else if(phase==='stand'){
+    if(keys[' ']){keys[' ']=false;sfx.chime();
+      setPhase('end',{verse:'The Song is complete.',sub:"Krishna's Grace is yours. Continue in: the Gandharva War demo — and the war chapters of the full design.",dur:999});}
+  }
+}
+
+// ---------- drawing ----------
+function soldier(s,col,flip){
+  const sway=Math.sin(t*.8+s.ph)*1.2;
+  cx.fillStyle=col;cx.beginPath();cx.arc(s.x+sway,s.y,5,0,TAU);cx.fill();
+  cx.fillRect(s.x+sway-3,s.y+3,6,9);
+  cx.strokeStyle=col;cx.lineWidth=1.5;
+  cx.beginPath();cx.moveTo(s.x+sway+5,s.y+10);cx.lineTo(s.x+sway+5,s.y-10);cx.stroke();
+}
+function draw(){
+  // dawn field
+  const g=cx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0,'#33415e');g.addColorStop(.45,'#4a5878');g.addColorStop(.55,'#8a7d66');g.addColorStop(1,'#6e6450');
+  cx.fillStyle=g;cx.fillRect(0,0,W,H);
+  // vishvarupa overrides world
+  let vis=0;
+  if(phase==='vishvarupa')vis=Math.min(1,phaseT/3);
+  if(phase==='stand'||phase==='end')vis=Math.max(0,1-phaseT/3);
+  // sun low on horizon
+  cx.fillStyle='rgba(244,162,38,0.8)';cx.beginPath();cx.arc(W/2,H*.5,26+vis*10,0,TAU);cx.fill();
+  cx.fillStyle='rgba(244,162,38,0.18)';cx.beginPath();cx.arc(W/2,H*.5,70,0,TAU);cx.fill();
+  // armies
+  for(const s of kaurava)soldier(s,C.steel);
+  for(const s of pandava)soldier(s,'#7d8aa8');
+  // banners
+  cx.fillStyle=C.steelD;for(let i=0;i<5;i++){cx.fillRect(120+i*180,28,3,60);
+    cx.fillStyle='#7a2e2e';cx.fillRect(123+i*180,28,22,14);cx.fillStyle=C.steelD;}
+  for(let i=0;i<5;i++){cx.fillStyle=C.steelD;cx.fillRect(140+i*180,H-90,3,62);
+    cx.fillStyle=C.saffron;cx.fillRect(143+i*180,H-90,22,14);}
+
+  // chariot
+  cx.save();cx.translate(ch.x,ch.y);
+  cx.fillStyle='rgba(0,0,0,0.25)';cx.beginPath();cx.ellipse(0,30,52,9,0,0,TAU);cx.fill();
+  // horses (four whites)
+  for(let i=0;i<4;i++){const hx=-30+i*20,hy=-34+Math.sin(t*2+i)*1.5;
+    cx.fillStyle='#EDE3CB';cx.beginPath();cx.ellipse(hx,hy,8,5.5,0,0,TAU);cx.fill();
+    cx.beginPath();cx.arc(hx+7,hy-4,4,0,TAU);cx.fill();}
+  // car
+  cx.fillStyle='#8a5f33';cx.fillRect(-34,-10,68,32);
+  cx.fillStyle=C.gold;cx.fillRect(-34,-14,68,5);
+  cx.fillStyle='#6e4a26';cx.beginPath();cx.arc(-26,24,10,0,TAU);cx.arc(26,24,10,0,TAU);cx.fill();
+  // hanuman banner
+  cx.fillStyle='#8a5f33';cx.fillRect(28,-50,3,38);
+  cx.fillStyle=C.saffron;cx.beginPath();cx.moveTo(31,-50);cx.lineTo(58,-43);cx.lineTo(31,-34);cx.closePath();cx.fill();
+  // krishna (front, reins)
+  cx.fillStyle=C.krishna;cx.beginPath();cx.arc(-10,-16,6,0,TAU);cx.fill();
+  cx.fillRect(-15,-12,10,14);
+  cx.fillStyle=C.gold;cx.fillRect(-15,-21,10,2); // peacock crown hint
+  // arjuna (behind; sits when collapsed)
+  const sitting=(phase!=='drive');
+  cx.fillStyle='#E8C07A';cx.beginPath();cx.arc(12,sitting?-8:-16,6,0,TAU);cx.fill();
+  cx.fillStyle='#CE4F2F';cx.fillRect(7,sitting?-4:-12,10,sitting?10:14);
+  if(phase==='drive'){cx.strokeStyle='#7a4a1e';cx.lineWidth=2.5;
+    cx.beginPath();cx.arc(22,-14,9,-1.1,1.1);cx.stroke();}
+  if(phase==='stand'||phase==='end'){
+    cx.fillStyle='#E8C07A';cx.beginPath();cx.arc(12,-16,6,0,TAU);cx.fill();
+    cx.fillStyle=C.gold;cx.fillRect(7,-12,10,14);
+    cx.strokeStyle='#7a4a1e';cx.lineWidth=2.5;cx.beginPath();cx.arc(22,-14,9,-1.1,1.1);cx.stroke();}
+  cx.restore();
+
+  // phase overlays
+  if(phase==='flame')drawFlame();
+  if(phase==='breath')drawBreath();
+  if(phase==='japa')drawJapa();
+  if(vis>0)drawVishvarupa(vis);
+
+  // HUD prana
+  cx.fillStyle='rgba(0,0,0,0.35)';cx.beginPath();
+  if(cx.roundRect)cx.roundRect(24,22,200,14,7);else cx.rect(24,22,200,14);cx.fill();
+  const pg=cx.createLinearGradient(24,0,224,0);pg.addColorStop(0,C.saffron);pg.addColorStop(1,C.gold);
+  cx.fillStyle=pg;cx.beginPath();
+  const pw=196*(prana/maxPrana);
+  if(cx.roundRect)cx.roundRect(26,24,Math.max(0,pw),10,5);else cx.rect(26,24,Math.max(0,pw),10);cx.fill();
+  cx.fillStyle=C.parch;cx.font='11px Quicksand';cx.textAlign='left';
+  cx.fillText('prana '+Math.round(prana)+' / '+maxPrana+(heavy<1&&phase==='drive'?'   ·   the limbs grow heavy':''),24,50);
+  if(phase==='drive'&&beatHold<=0){cx.fillStyle=C.parch;cx.font='13px Quicksand';cx.textAlign='center';
+    cx.fillText('hold W — drive between the armies',W/2,H-16);}
+
+  // verse card
+  if(verse&&verseT>0){
+    const a=Math.min(1,verseT);cx.globalAlpha=a;
+    cx.fillStyle='rgba(20,16,10,0.72)';cx.fillRect(0,H/2-150,W,86);
+    cx.fillStyle=C.gold;cx.font='24px Rozha One';cx.textAlign='center';
+    cx.fillText(verse,W/2,H/2-118);
+    cx.fillStyle=C.parch;cx.font='14px Quicksand';
+    cx.fillText(sub,W/2,H/2-90);
+    cx.globalAlpha=1;}
+}
+
+function drawFlame(){
+  cx.fillStyle='rgba(20,22,36,0.55)';cx.fillRect(0,0,W,H);
+  // drifting faces
+  for(let i=0;i<flame.faces.length;i++){const f=flame.faces[i];
+    const fx=W/2+Math.cos(t*.3+f.a)*260,fy=H/2+Math.sin(t*.22+f.a)*150;
+    cx.globalAlpha=.25+Math.sin(t+f.a)*.1;
+    cx.fillStyle=C.ash;cx.beginPath();cx.arc(fx,fy,26,0,TAU);cx.fill();
+    cx.fillStyle=C.parch;cx.font='11px Quicksand';cx.textAlign='center';cx.fillText(f.n,fx,fy+42);
+    cx.globalAlpha=1;}
+  // flame
+  const on=Math.hypot(mouse.x-flame.x,mouse.y-flame.y)<46;
+  cx.fillStyle='rgba(255,213,106,0.18)';cx.beginPath();cx.arc(flame.x,flame.y,46,0,TAU);cx.fill();
+  cx.fillStyle=on?C.gold:'#b08a3e';
+  const fl=1+Math.sin(t*7)*.12;
+  cx.beginPath();cx.ellipse(flame.x,flame.y,9*fl,16*fl,0,0,TAU);cx.fill();
+  cx.fillStyle='rgba(255,255,255,0.8)';cx.beginPath();cx.ellipse(flame.x,flame.y+4,4,7,0,0,TAU);cx.fill();
+  const left=Math.max(0,24-phaseT);
+  cx.fillStyle=C.parch;cx.font='13px Quicksand';cx.textAlign='center';
+  cx.fillText('steadiness '+Math.round((flame.score/Math.max(.01,flame.total))*100)+'% · '+Math.ceil(left)+'s',W/2,H-24);
+}
+function drawBreath(){
+  cx.fillStyle='rgba(20,22,36,0.6)';cx.fillRect(0,0,W,H);
+  const m=br.t%16;let scale,label;
+  if(m<4){scale=.55+.45*(m/4);label='inhale · hold';}
+  else if(m<8){scale=1;label='retain · keep holding';}
+  else{scale=1-.45*((m-8)/8);label='exhale · release';}
+  const cxx=W/2,cyy=H/2-10;
+  for(let i=0;i<3;i++){cx.strokeStyle=[C.saffron,C.peacock,C.lotusP][i];cx.globalAlpha=.4;
+    cx.lineWidth=2.5;cx.beginPath();cx.arc(cxx,cyy,150-i*34,0,TAU);cx.stroke();}
+  cx.globalAlpha=1;
+  const holding=mouse.down||!!keys[' '],correct=(m<8)===holding;
+  cx.fillStyle=correct?C.gold:'#A75B5B';
+  cx.beginPath();cx.arc(cxx,cyy,86*scale,0,TAU);cx.fill();
+  cx.fillStyle='rgba(255,255,255,0.85)';cx.beginPath();cx.arc(cxx,cyy,86*scale*.45,0,TAU);cx.fill();
+  cx.fillStyle=C.parch;cx.font='15px Quicksand';cx.textAlign='center';
+  cx.fillText(label+' · cycle '+(Math.floor(br.t/16)+1)+' of '+br.cycles,cxx,cyy+185);
+}
+function drawJapa(){
+  cx.fillStyle='rgba(20,22,36,0.6)';cx.fillRect(0,0,W,H);
+  const cxx=W/2,cyy=H/2+40,R=210;
+  for(let i=0;i<ja.n;i++){
+    const a=Math.PI+ (i/(ja.n-1))*Math.PI;
+    const bx=cxx+Math.cos(a)*R,by=cyy+Math.sin(a)*R*.8;
+    let col=C.peacock,alpha=.4,r=8;
+    if(i<ja.idx){col=C.gold;alpha=.9;}
+    if(i===ja.idx){alpha=.5+.5*Math.abs(Math.sin((ja.t/ja.interval)*Math.PI));r=11;col=C.gold;}
+    cx.globalAlpha=alpha;cx.fillStyle=col;cx.beginPath();cx.arc(bx,by,r,0,TAU);cx.fill();}
+  cx.globalAlpha=1;
+  if(ja.flash>0){cx.fillStyle=C.gold;cx.font='15px Quicksand';cx.textAlign='center';cx.fillText('· om ·',cxx,cyy-30);}
+  if(ja.missFlash>0){cx.fillStyle='#A75B5B';cx.font='13px Quicksand';cx.textAlign='center';cx.fillText('softly — with the pulse',cxx,cyy-30);}
+  cx.fillStyle=C.parch;cx.font='13px Quicksand';cx.textAlign='center';
+  cx.fillText('beads '+ja.hits+' / '+ja.idx+' — tap space on each pulse',cxx,H-24);
+}
+function drawVishvarupa(v){
+  cx.globalAlpha=v;
+  const g=cx.createRadialGradient(W/2,H/2,20,W/2,H/2,560);
+  g.addColorStop(0,'#FFD56A');g.addColorStop(.4,'#F4A226');g.addColorStop(1,'rgba(61,90,200,0.9)');
+  cx.fillStyle=g;cx.fillRect(0,0,W,H);
+  // form of forms: concentric figures
+  for(let i=0;i<5;i++){
+    cx.strokeStyle='rgba(255,255,255,'+(0.5-i*.08)+')';cx.lineWidth=2;
+    cx.beginPath();cx.arc(W/2,H/2,60+i*52+Math.sin(t*2+i)*6,0,TAU);cx.stroke();}
+  // silhouettes streaming inward
+  for(let i=0;i<30;i++){
+    const a=(i/30)*TAU+t*.15,d=300-((t*40+i*37)%260);
+    cx.fillStyle='rgba(43,58,92,0.5)';
+    cx.beginPath();cx.arc(W/2+Math.cos(a)*d,H/2+Math.sin(a)*d*.7,5,0,TAU);cx.fill();}
+  cx.fillStyle='rgba(255,255,255,0.95)';cx.beginPath();cx.arc(W/2,H/2,34,0,TAU);cx.fill();
+  cx.globalAlpha=1;
+}
+
+let last=0;
+function frame(ts){const dt=Math.min(.05,(ts-last)/1000||.016);last=ts;update(dt);draw();requestAnimationFrame(frame);}
+showVerse('Kurukshetra, before the first conch','"Take me between the two armies, Achyuta." (1.21)',5);
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

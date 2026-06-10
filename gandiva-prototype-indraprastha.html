@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>GANDIVA — Prototype: A Festival Morning in Indraprastha</title>
+<link href="https://fonts.googleapis.com/css2?family=Rozha+One&family=Quicksand:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  html,body{margin:0;padding:0;background:#1d2b1e;display:flex;flex-direction:column;align-items:center;font-family:'Quicksand',sans-serif;color:#FBF3E4}
+  h1{font-family:'Rozha One',serif;font-weight:400;font-size:26px;margin:14px 0 2px;color:#FFD56A;letter-spacing:1px}
+  p.tip{margin:4px 0 10px;font-size:13px;opacity:.85}
+  canvas{border-radius:14px;box-shadow:0 8px 40px rgba(0,0,0,.5)}
+  .keys{font-size:12px;opacity:.7;margin:10px 0 20px;max-width:960px;text-align:center}
+  b{color:#F4A226}
+</style>
+</head>
+<body>
+<h1>GANDIVA · Chapter 1: A Festival Morning</h1>
+<p class="tip">The Rajasuya is complete. Walk your city. Help its people. No sword is needed today.</p>
+<canvas id="cv" width="960" height="600"></canvas>
+<div class="keys"><b>WASD/arrows</b> move · <b>E</b> talk / act · <b>1·2·3</b> choose in dialogue · complete three kindnesses, then find Dhaumya at the shrine</div>
+<script>
+"use strict";
+const cv=document.getElementById('cv'),cx=cv.getContext('2d');
+const W=cv.width,H=cv.height,TAU=Math.PI*2;
+const C={saffron:'#F4A226',gold:'#FFD56A',lotusP:'#F08FB0',krishna:'#3D5AC8',peacock:'#1D9E8F',
+  leaf:'#6FBF5A',leafDeep:'#3E8A4C',earth:'#C99A5B',river:'#54B8D4',stone:'#A9A39B',
+  heart:'#E5484D',parch:'#FBF3E4',ink:'#3A2E20',calm:'#EAF6EE'};
+
+let AC=null;function audio(){if(!AC){try{AC=new (window.AudioContext||window.webkitAudioContext)();}catch(e){}}return AC;}
+function tone(f,dur,type,vol,slide){const a=audio();if(!a)return;
+  const o=a.createOscillator(),g=a.createGain();o.type=type||'sine';
+  o.frequency.setValueAtTime(f,a.currentTime);
+  if(slide)o.frequency.exponentialRampToValueAtTime(slide,a.currentTime+dur);
+  g.gain.setValueAtTime(vol||.07,a.currentTime);g.gain.exponentialRampToValueAtTime(.0001,a.currentTime+dur);
+  o.connect(g);g.connect(a.destination);o.start();o.stop(a.currentTime+dur);}
+const sfx={talk:()=>tone(440,.08,'sine',.04),petal:()=>{tone(659,.3,'sine',.06);tone(880,.45,'sine',.05);},
+  done:()=>{tone(523,.4,'sine',.06);tone(659,.5,'sine',.05);tone(784,.7,'sine',.05);},
+  step:()=>tone(330,.05,'triangle',.02)};
+
+const keys={};
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;
+  if(['arrowup','arrowdown','arrowleft','arrowright',' '].includes(e.key.toLowerCase()))e.preventDefault();audio();});
+addEventListener('keyup',e=>{keys[e.key.toLowerCase()]=false;});
+
+// ---------- layout ----------
+// palace facade across the top, courtyard center, garden right, kitchen left, stables bottom-left, shrine bottom-right
+const P={x:W/2,y:H/2+40,r:13,carrying:null,face:1};
+let t=0,dharma=2; // petals open (of 8)
+let questsDone=0;
+let dialog=null; // {name,lines,idx,choices?,onChoice,onEnd}
+let banner=null,bannerT=0;
+let petals=[];for(let i=0;i<40;i++)petals.push({x:Math.random()*W,y:Math.random()*H,vy:12+Math.random()*16,ph:Math.random()*TAU});
+let floats=[];
+function floatText(x,y,txt,col){floats.push({x,y,txt,col,life:1.4});}
+function showBanner(txt,sub,dur){banner={txt,sub};bannerT=dur||3;}
+
+// quest state
+const Q={calf:'none',grain:'none',kids:'none'}; // none|active|carrying|done
+
+// ---------- NPCs ----------
+function npc(name,x,y,col,skin,lines,opts){return Object.assign({name,x,y,r:12,col,skin:skin||'#E8C07A',lines,bob:Math.random()*TAU,wander:false},opts||{});}
+const npcs=[
+  npc('Yudhishthira',150,150,'#EDE3CB',null,[
+    'Welcome, brother. The people bring me their disputes even on a festival day — and that is the festival\'s real gift.',
+    'A farmer and a potter quarreled over a boundary stone. The truth was simple once both felt heard.',
+    'Rule is not power, Arjuna. It is attention.']),
+  npc('Bhima',120,330,'#CE4F2F',null,[
+    'Arjuna! Taste this — the whole city eats from these kitchens today, and no one leaves hungry while I breathe.',
+    'Strength is for carrying, little brother. Mostly pots.']),
+  npc('Nakula',180,470,'#1D9E8F',null,[
+    'Easy, easy — the horses are festival-nervous. Beautiful, aren\'t they?',
+    'A kingdom is judged by how its animals are kept. Ours shine.']),
+  npc('Sahadeva',840,130,'#8E7CC3',null,[
+    'The stars were strange last night, brother. A cold wind from the north-east. From Hastinapura.',
+    '...Forgive me. It is a festival. Go — the city is happy, and it is happy because of us. Remember today.']),
+  npc('Draupadi',790,300,'#F08FB0',null,[
+    'Arjuna. Here — I had this made for you. A lotus charm, for the string of your bow.',
+    'Whatever the years bring, let it remind you: what blooms from mud cannot fear the mud.'],{gives:'charm'}),
+  npc('Dhaumya',830,480,'#F4A226',null,[
+    'Partha. When the city\'s kindnesses are done, come back to me.',
+    'The breath is a bow too. Tomorrow at dawn, by the river, I will teach you to draw it.']),
+  npc('Farmer Ghosa',420,200,'#A9824C',null,[]),
+  npc('Elder Ila',640,440,'#9c8a6e',null,[]),
+  npc('Citizen',300,260,'#C99A5B',null,['Yudhishthira forgave our debt-year after the flood. Who does that? Our king does.'],{wander:true}),
+  npc('Citizen',520,330,'#54B8D4',null,['Bhima dug the new well himself when the oxen failed. I saw it. Sang the whole time.'],{wander:true}),
+  npc('Citizen',600,180,'#8E7CC3',null,['My daughter learns letters at the king\'s school. A potter\'s daughter, reading!'],{wander:true}),
+  npc('Citizen',380,420,'#F08FB0',null,['They say even Hastinapura envies us. Let them envy! Today we dance.'],{wander:true}),
+];
+const calf={x:700,y:90,r:9,following:false,bob:0};
+const kidA={x:470,y:480,r:8},kidB={x:500,y:485,r:8};
+
+// ---------- dialogue ----------
+function startDialog(d){dialog=d;dialog.idx=0;sfx.talk();}
+function advanceDialog(){
+  if(!dialog)return;
+  if(dialog.choices&&dialog.idx>=dialog.lines.length-1)return; // wait for 1/2/3
+  dialog.idx++;
+  if(dialog.idx>=dialog.lines.length){const d=dialog;dialog=null;if(d.onEnd)d.onEnd();}
+  else sfx.talk();
+}
+function gainPetal(n,reason){
+  dharma=Math.min(8,dharma+n);sfx.petal();
+  floatText(P.x,P.y-30,'+ dharma — '+reason,C.lotusP);
+}
+
+// ---------- interaction ----------
+function near(o,d){return Math.hypot(P.x-o.x,P.y-o.y)<(d||40);}
+function tryInteract(){
+  if(dialog){advanceDialog();return;}
+  // calf
+  if(near(calf,36)){
+    if(Q.calf==='active'&&!calf.following){calf.following=true;floatText(calf.x,calf.y-20,'the calf follows you',C.gold);sfx.talk();return;}
+  }
+  // farmer
+  const farmer=npcs[6];
+  if(near(farmer)){
+    if(Q.calf==='none'){Q.calf='active';
+      startDialog({name:'Farmer Ghosa',lines:[
+        'Prince Arjuna! Forgive me — my calf slipped her rope in the crowds. She wanders somewhere north, near the palace wall.',
+        'If you would... no, I shouldn\'t ask a prince. The festival...',
+        '(You should absolutely ask a prince. Find the calf — walk close and press E.)']});return;}
+    if(Q.calf==='active'&&calf.following){Q.calf='done';questsDone++;calf.following=false;calf.x=farmer.x+30;calf.y=farmer.y+10;
+      startDialog({name:'Farmer Ghosa',lines:['There she is! Oh, bless you. A prince who chases calves — only in Indraprastha.'],
+        onEnd:()=>gainPetal(2,'the lost calf')});return;}
+    if(Q.calf==='done'){startDialog({name:'Farmer Ghosa',lines:['She won\'t slip the rope twice. Enjoy the festival, prince!']});return;}
+    startDialog({name:'Farmer Ghosa',lines:['She wanders near the palace wall, north side — a little brown thing with a white ear.']});return;
+  }
+  // grain: pick up at Bhima's kitchen once elder asked
+  const elder=npcs[7];
+  if(near(elder)){
+    if(Q.grain==='none'){Q.grain='active';
+      startDialog({name:'Elder Ila',lines:[
+        'My knees, prince. The kitchens gave me a festival sack of grain, but it may as well be on the moon.',
+        '(Fetch the grain sack from Bhima\'s kitchen — west side — and carry it back here.)']});return;}
+    if(Q.grain==='carrying'){Q.grain='done';questsDone++;P.carrying=null;
+      startDialog({name:'Elder Ila',lines:['Set it there— ah. You carried it yourself? Your mother raised you right, all five of you.'],
+        onEnd:()=>gainPetal(2,'the elder\'s grain')});return;}
+    if(Q.grain==='done'){startDialog({name:'Elder Ila',lines:['I shall eat like a king tonight. Like a king\'s mother!']});return;}
+    startDialog({name:'Elder Ila',lines:['The kitchens, prince — west, where your brother sings at the pots.']});return;
+  }
+  if(Q.grain==='active'&&near(npcs[1],56)&&!P.carrying){
+    P.carrying='grain';Q.grain='carrying';floatText(P.x,P.y-26,'grain sack taken — walking is slower',C.gold);sfx.talk();return;}
+  // kids
+  if((near(kidA,34)||near(kidB,34))&&Q.kids==='none'){
+    Q.kids='choosing';
+    startDialog({name:'Two children',lines:[
+      '"It\'s MY toy bow!" — "He\'s had it ALL morning and he LIES!"',
+      'They both look up at you. The actual Arjuna. Holding the actual toy bow question.',
+      'Choose:  1 — "Truth first: who had it at sunrise?"   2 — "Take turns; I will count the turns myself."   3 — "Clearly this bow is mine now."'],
+      choices:true});return;}
+  // brothers & others
+  for(const n of npcs){
+    if(n.lines.length&&near(n)){
+      startDialog({name:n.name,lines:n.lines.slice(),onEnd:n.gives==='charm'&&!n.gave?()=>{n.gave=true;gainPetal(1,'the lotus charm');}:null});
+      return;}
+  }
+  // shrine / Dhaumya end
+}
+addEventListener('keydown',e=>{
+  const k=e.key.toLowerCase();
+  if(k==='e')tryInteract();
+  if(dialog&&dialog.choices&&['1','2','3'].includes(k)){
+    const pick=k;dialog=null;Q.kids='done';
+    if(pick==='1'){questsDone++;startDialog({name:'Two children',lines:['The smaller one goes red. "...he had it at sunrise." The bow changes hands. Truth, like an arrow, goes straight.'],onEnd:()=>gainPetal(2,'a quarrel settled truly')});}
+    if(pick==='2'){questsDone++;startDialog({name:'Two children',lines:['You count turns for five whole minutes. A prince of the Kuru line, counting. They will tell this story for years.'],onEnd:()=>gainPetal(2,'patience over judgment')});}
+    if(pick==='3'){questsDone++;startDialog({name:'Two children',lines:['They stare in horror. You hand it back, laughing — but a joke from a prince lands heavier than he thinks.'],onEnd:()=>{gainPetal(1,'a joke half-kind');floatText(P.x,P.y-44,'the lotus stirs uneasily','#A75B5B');}});}
+  }
+});
+
+// ---------- ending ----------
+let ended=false;
+function checkEnd(){
+  if(!ended&&questsDone>=3&&near(npcs[5],46)&&!dialog){
+    ended=true;
+    startDialog({name:'Dhaumya',lines:[
+      'Three kindnesses before noon. Good. Dharma is taught in the sunshine, Partha...',
+      '...so that it may be tested in the dark.',
+      'Tomorrow at dawn, the river. Bring nothing. The breath is already yours.'],
+      onEnd:()=>showBanner('Chapter 1 complete','Continue in: the Gita sequence · the Gandharva War demos',999)});
+  }
+}
+
+// ---------- world drawing ----------
+const stalls=[{x:330,y:120},{x:560,y:110},{x:250,y:380}];
+const posts=[];for(let i=0;i<7;i++)posts.push({x:80+i*135,y:78});
+function update(dt){
+  t+=dt;if(bannerT>0&&bannerT<900)bannerT-=dt;
+  for(const f of floats){f.y-=28*dt;f.life-=dt;}floats=floats.filter(f=>f.life>0);
+  for(const p of petals){p.y+=p.vy*dt;p.x+=Math.sin(t+p.ph)*12*dt;if(p.y>H+5){p.y=-5;p.x=Math.random()*W;}}
+  if(dialog)return;
+  let mx=(keys['d']||keys['arrowright']?1:0)-(keys['a']||keys['arrowleft']?1:0);
+  let my=(keys['s']||keys['arrowdown']?1:0)-(keys['w']||keys['arrowup']?1:0);
+  const sp=P.carrying?110:175;
+  if(mx||my){const l=Math.hypot(mx,my);P.x+=mx/l*sp*dt;P.y+=my/l*sp*dt;if(mx)P.face=mx>0?1:-1;
+    if(Math.random()<dt*4)sfx.step();}
+  P.x=Math.max(20,Math.min(W-20,P.x));P.y=Math.max(96,Math.min(H-20,P.y));
+  // calf behavior
+  calf.bob+=dt*4;
+  if(calf.following){const d=Math.hypot(P.x-calf.x,P.y-calf.y);
+    if(d>34){calf.x+=(P.x-calf.x)/d*120*dt;calf.y+=(P.y-calf.y)/d*120*dt;}}
+  else if(Q.calf!=='done'){calf.x+=Math.sin(t*.7)*14*dt;calf.y+=Math.cos(t*.5)*10*dt;
+    calf.x=Math.max(640,Math.min(760,calf.x));calf.y=Math.max(80,Math.min(120,calf.y));}
+  // wanderers
+  for(const n of npcs)if(n.wander){n.x+=Math.sin(t*.4+n.bob)*16*dt;n.y+=Math.cos(t*.3+n.bob)*12*dt;}
+  checkEnd();
+}
+
+function drawPerson(x,y,bodyCol,skin,r,name,extra){
+  cx.save();cx.translate(x,y);
+  cx.fillStyle='rgba(0,0,0,0.18)';cx.beginPath();cx.ellipse(0,r+4,r*.9,3.5,0,0,TAU);cx.fill();
+  cx.fillStyle=skin;cx.beginPath();cx.arc(0,-r*.55,r*.62,0,TAU);cx.fill();
+  cx.fillStyle=bodyCol;cx.beginPath();
+  cx.moveTo(-r*.7,-r*.1);cx.lineTo(r*.7,-r*.1);cx.lineTo(r*.55,r);cx.lineTo(-r*.55,r);cx.closePath();cx.fill();
+  cx.fillStyle='#2B2118';cx.beginPath();cx.arc(0,-r*.85,r*.5,Math.PI,0);cx.fill();
+  if(extra==='crown'){cx.fillStyle=C.gold;cx.fillRect(-r*.5,-r*1.15,r,r*.22);}
+  if(extra==='diadem'){cx.fillStyle=C.gold;cx.fillRect(-r*.55,-r*1.05,r*1.1,2.5);}
+  if(name){cx.fillStyle='rgba(0,0,0,0.45)';cx.font='10px Quicksand';
+    const w=cx.measureText(name).width;cx.fillRect(-w/2-4,-r*2.1,w+8,13);
+    cx.fillStyle=C.parch;cx.textAlign='center';cx.fillText(name,0,-r*2.1+10);}
+  cx.restore();
+}
+
+function draw(){
+  // courtyard ground
+  const g=cx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#D9B97C');g.addColorStop(1,'#C99A5B');
+  cx.fillStyle=g;cx.fillRect(0,0,W,H);
+  // kolam circles
+  cx.strokeStyle='rgba(255,255,255,0.25)';cx.lineWidth=2;
+  for(const k of [[480,330,70],[480,330,46],[200,250,30],[700,420,34]]){
+    cx.beginPath();cx.arc(k[0],k[1],k[2],0,TAU);cx.stroke();}
+  // palace facade
+  cx.fillStyle='#EDE3CB';cx.fillRect(0,0,W,72);
+  cx.fillStyle='#D9C9A3';for(let i=0;i<8;i++)cx.fillRect(40+i*120,8,26,64);
+  cx.fillStyle=C.saffron;for(let i=0;i<4;i++){cx.beginPath();
+    cx.moveTo(90+i*240,8);cx.lineTo(120+i*240,-18);cx.lineTo(150+i*240,8);cx.closePath();cx.fill();}
+  cx.fillStyle=C.gold;cx.font='13px Rozha One';cx.textAlign='center';
+  cx.fillText('· THE PALACE OF INDRAPRASTHA ·',W/2,30);
+  // bunting
+  cx.lineWidth=1.5;
+  for(let i=0;i<posts.length-1;i++){const a=posts[i],b=posts[i+1];
+    cx.strokeStyle='rgba(122,74,30,0.6)';cx.beginPath();cx.moveTo(a.x,a.y);
+    cx.quadraticCurveTo((a.x+b.x)/2,a.y+18,b.x,b.y);cx.stroke();
+    for(let j=1;j<6;j++){const tt=j/6,fx=a.x+(b.x-a.x)*tt,fy=a.y+18*4*tt*(1-tt);
+      cx.fillStyle=[C.saffron,C.lotusP,C.peacock][j%3];
+      cx.beginPath();cx.moveTo(fx-4,fy);cx.lineTo(fx+4,fy);cx.lineTo(fx,fy+8);cx.closePath();cx.fill();}}
+  // garden (right)
+  cx.fillStyle=C.leaf;cx.fillRect(740,210,220,180);
+  cx.fillStyle=C.leafDeep;for(const b of [[770,240],[840,250],[900,230],[790,330],[870,340]]){
+    cx.beginPath();cx.arc(b[0],b[1],16,0,TAU);cx.fill();}
+  cx.fillStyle=C.lotusP;for(const f of [[780,260],[850,280],[820,350],[890,310]]){
+    cx.beginPath();cx.arc(f[0],f[1],4,0,TAU);cx.fill();}
+  // kitchen (left)
+  cx.fillStyle='#B5854F';cx.fillRect(60,290,130,70);
+  cx.fillStyle='#8a5f33';cx.fillRect(60,280,130,12);
+  cx.fillStyle=C.ink;for(let i=0;i<3;i++){cx.beginPath();cx.ellipse(90+i*36,352,12,7,0,0,TAU);cx.fill();}
+  cx.fillStyle='rgba(255,255,255,0.5)';for(let i=0;i<3;i++){const s=Math.sin(t*2+i)*3;
+    cx.beginPath();cx.arc(90+i*36+s,330-((t*20+i*30)%40),3,0,TAU);cx.fill();}
+  // stables
+  cx.fillStyle='#8a5f33';cx.fillRect(110,430,150,60);
+  cx.fillStyle='#6e4a26';cx.fillRect(110,420,150,14);
+  for(const h of [[140,470],[200,465],[240,472]])drawPerson(h[0],h[1],'#7a5232','#7a5232',9,null);
+  // dais (court)
+  cx.fillStyle='#EDE3CB';cx.fillRect(100,120,120,60);
+  cx.fillStyle=C.gold;cx.fillRect(100,116,120,6);
+  // shrine
+  cx.save();cx.translate(830,520);
+  cx.fillStyle='#D9C9A3';cx.fillRect(-24,-6,48,22);
+  cx.fillStyle=C.saffron;cx.beginPath();cx.moveTo(-28,-6);cx.lineTo(0,-36);cx.lineTo(28,-6);cx.closePath();cx.fill();
+  const fl=1+Math.sin(t*6)*.15;cx.fillStyle=C.gold;cx.beginPath();cx.ellipse(0,-13,4*fl,7*fl,0,0,TAU);cx.fill();
+  cx.restore();
+  // stalls
+  for(const s of stalls){cx.fillStyle='#B5854F';cx.fillRect(s.x-28,s.y-10,56,30);
+    cx.fillStyle=[C.lotusP,C.peacock,C.saffron][(s.x|0)%3];cx.fillRect(s.x-32,s.y-22,64,12);
+    cx.fillStyle=C.gold;for(let i=0;i<4;i++){cx.beginPath();cx.arc(s.x-18+i*12,s.y+2,4,0,TAU);cx.fill();}}
+  // calf
+  if(Q.calf!=='done'||true){cx.save();cx.translate(calf.x,calf.y+Math.sin(calf.bob)*1.5);
+    cx.fillStyle='rgba(0,0,0,0.15)';cx.beginPath();cx.ellipse(0,11,9,3,0,0,TAU);cx.fill();
+    cx.fillStyle='#9c6b3f';cx.beginPath();cx.ellipse(0,2,10,7,0,0,TAU);cx.fill();
+    cx.fillStyle='#9c6b3f';cx.beginPath();cx.arc(9,-4,5,0,TAU);cx.fill();
+    cx.fillStyle='#EDE3CB';cx.beginPath();cx.arc(11,-6,2,0,TAU);cx.fill();
+    cx.restore();
+    if(Q.calf==='active'&&!calf.following&&Math.hypot(P.x-calf.x,P.y-calf.y)<60){
+      cx.fillStyle=C.parch;cx.font='11px Quicksand';cx.textAlign='center';cx.fillText('E — gently now',calf.x,calf.y-18);}}
+  // kids
+  drawPerson(kidA.x,kidA.y,'#54B8D4','#E8C07A',8,null);
+  drawPerson(kidB.x,kidB.y,'#F08FB0','#D9A066',8,null);
+  if(Q.kids==='none'){cx.fillStyle=C.parch;cx.font='11px Quicksand';cx.textAlign='center';
+    cx.fillText('"MINE!" "LIAR!"',485,455);}
+  // npcs
+  drawPerson(npcs[0].x,npcs[0].y,npcs[0].col,'#E8C07A',13,'Yudhishthira','crown');
+  drawPerson(npcs[1].x,npcs[1].y,npcs[1].col,'#D9A066',15,'Bhima');
+  drawPerson(npcs[2].x,npcs[2].y,npcs[2].col,'#E8C07A',12,'Nakula');
+  drawPerson(npcs[3].x,npcs[3].y,npcs[3].col,'#E8C07A',12,'Sahadeva');
+  drawPerson(npcs[4].x,npcs[4].y,npcs[4].col,'#D9A066',12,'Draupadi');
+  drawPerson(npcs[5].x,npcs[5].y,npcs[5].col,'#C98F5A',12,'Dhaumya');
+  drawPerson(npcs[6].x,npcs[6].y,'#A9824C','#C98F5A',11,'Ghosa');
+  drawPerson(npcs[7].x,npcs[7].y,'#9c8a6e','#C98F5A',11,'Ila');
+  for(let i=8;i<npcs.length;i++)drawPerson(npcs[i].x,npcs[i].y,npcs[i].col,'#D9A066',11,null);
+  // player
+  drawPerson(P.x,P.y,'#CE4F2F','#E8C07A',13,null,'diadem');
+  if(P.carrying){cx.fillStyle='#C2A36B';cx.beginPath();cx.ellipse(P.x,P.y-24,9,6,0,0,TAU);cx.fill();
+    cx.strokeStyle='#8a6b3a';cx.stroke();}
+  // falling marigold petals
+  for(const p of petals){cx.fillStyle=p.ph>3?C.saffron:C.gold;cx.globalAlpha=.7;
+    cx.beginPath();cx.ellipse(p.x,p.y,3,1.8,p.ph+t,0,TAU);cx.fill();}
+  cx.globalAlpha=1;
+  // prompts
+  for(const n of npcs){if(near(n)&&!dialog){cx.fillStyle=C.parch;cx.font='11px Quicksand';
+    cx.textAlign='center';cx.fillText('E',n.x,n.y-34);break;}}
+  // floats
+  for(const f of floats){cx.globalAlpha=Math.max(0,f.life);cx.fillStyle=f.col;
+    cx.font='12px Quicksand';cx.textAlign='center';cx.fillText(f.txt,f.x,f.y);}
+  cx.globalAlpha=1;
+  drawHUD();
+  if(dialog)drawDialog();
+  if(banner&&bannerT>0)drawBanner();
+}
+
+function drawHUD(){
+  // dharma lotus
+  cx.save();cx.translate(W-44,108);
+  const open=dharma/8;
+  for(let i=0;i<8;i++){cx.save();cx.rotate(i*TAU/8);
+    const po=i<dharma?1:.25;
+    cx.fillStyle=C.lotusP;cx.globalAlpha=.25+.7*po;
+    cx.beginPath();cx.ellipse(0,-12*(.4+.6*po),4.5,10*(.4+.6*po),0,0,TAU);cx.fill();cx.restore();}
+  cx.globalAlpha=1;cx.fillStyle=C.gold;cx.beginPath();cx.arc(0,0,5,0,TAU);cx.fill();
+  cx.restore();
+  cx.fillStyle='rgba(0,0,0,0.4)';cx.font='11px Quicksand';cx.textAlign='right';
+  cx.fillText('kindnesses · '+questsDone+' of 3',W-20,148);
+}
+
+function drawDialog(){
+  const d=dialog,boxH=d.choices&&d.idx>=d.lines.length-1?110:92;
+  cx.fillStyle='rgba(251,243,228,0.96)';
+  cx.strokeStyle=C.saffron;cx.lineWidth=3;
+  const y=H-boxH-16;
+  cx.beginPath();
+  if(cx.roundRect)cx.roundRect(40,y,W-80,boxH,14);else cx.rect(40,y,W-80,boxH);
+  cx.fill();cx.stroke();
+  cx.fillStyle=C.saffron;cx.font='17px Rozha One';cx.textAlign='left';
+  cx.fillText(d.name,60,y+26);
+  cx.fillStyle=C.ink;cx.font='14px Quicksand';
+  wrapText(d.lines[d.idx],60,y+48,W-130,18);
+  cx.fillStyle='rgba(58,46,32,0.5)';cx.font='11px Quicksand';cx.textAlign='right';
+  cx.fillText(d.choices&&d.idx>=d.lines.length-1?'press 1 · 2 · 3':'E — continue',W-56,y+boxH-12);
+}
+function wrapText(txt,x,y,maxW,lh){
+  const words=txt.split(' ');let line='',yy=y;
+  for(const w of words){const test=line+w+' ';
+    if(cx.measureText(test).width>maxW){cx.fillText(line,x,yy);line=w+' ';yy+=lh;}
+    else line=test;}
+  cx.fillText(line,x,yy);
+}
+function drawBanner(){
+  cx.fillStyle='rgba(27,22,14,0.7)';cx.fillRect(0,H/2-64,W,110);
+  cx.fillStyle=C.gold;cx.font='30px Rozha One';cx.textAlign='center';
+  cx.fillText(banner.txt,W/2,H/2-16);
+  cx.fillStyle=C.parch;cx.font='15px Quicksand';
+  cx.fillText(banner.sub,W/2,H/2+16);
+}
+
+let last=0;
+function frame(ts){const dt=Math.min(.05,(ts-last)/1000||.016);last=ts;update(dt);draw();requestAnimationFrame(frame);}
+showBanner('A Festival Morning in Indraprastha','The Rajasuya is complete. The city rejoices. Walk among your people.',5);
+bannerT=5;
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
